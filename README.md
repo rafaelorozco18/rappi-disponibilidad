@@ -59,7 +59,7 @@ CSV (201) ── scripts/build-data.mjs ──> data/series.json (1 valor por mi
 - **Contexto según la pregunta:** si menciona una fecha se agrega el detalle de ese día, y si menciona una hora, el valor exacto de ese minuto.
 - **El asistente actúa sobre el dashboard.** Gemini responde en JSON con un texto y una acción opcional: mover los filtros («muéstrame la caída más grave») o proponer una vista. El servidor valida las fechas y horas antes de aplicarla, y el usuario puede deshacerla.
 - **La clave vive sólo en el servidor.** La ruta valida la entrada y limita las preguntas por minuto.
-- **Respaldo en cadena:** `gemini-3.5-flash-lite`, luego `gemini-3.1-flash-lite` y luego `gemini-3.8-flash`. Los «lite» van primero porque respondieron de forma más estable en la capa gratuita. Si los tres fallan, el servidor muestra cifras calculadas y avisa que no es una respuesta de la IA.
+- **Respaldo en cadena:** `gemini-3.5-flash-lite`, luego `gemini-3.1-flash-lite` y luego `gemini-3.8-flash`. Si uno falla o no contesta en 3 segundos, el siguiente se lanza en paralelo y gana la primera respuesta válida. Los «lite» van primero porque respondieron de forma más estable en la capa gratuita. Si los tres fallan, el servidor muestra cifras calculadas y avisa que no es una respuesta de la IA.
 
 Tecnologías: Next.js, TypeScript, Tailwind CSS, Recharts y la API de Gemini.
 

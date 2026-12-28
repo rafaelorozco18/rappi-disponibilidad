@@ -1,11 +1,12 @@
 import { buildContext, plainSummary, SYSTEM, viewLine } from "@/lib/context";
+import { staggered } from "@/lib/race";
 import { asksToMove, cleanFilter, parseReply, REPLY_SCHEMA } from "@/lib/reply";
 
 export const maxDuration = 60;
-// En orden: se pasa al siguiente si uno está saturado, sin cuota o tarda demasiado. Los "lite" van primero porque
+// En orden: el siguiente se lanza en paralelo si el anterior falla o no contesta en 3 s. Los "lite" van primero porque
 // respondieron rápido y de forma estable en la capa gratuita; el 3.8, más nuevo, daba 503 y demoras.
 const MODELS = [...new Set([process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"])];
-const cooldown = new Map<string, number>(); // modelo -> hasta cuándo saltarlo tras un 429/503 o una demora
+const cooldown = new Map<string, number>(); // modelo -> hasta cuándo saltarlo si se quedó sin cuota (429)
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 // Freno básico por IP para cuidar la cuota gratuita (en memoria: cada instancia lleva su cuenta).
@@ -36,23 +37,30 @@ export async function POST(req: Request) {
     generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: "low" }, responseMimeType: "application/json", responseSchema: REPLY_SCHEMA }, // incluye los tokens de razonamiento del modelo
   });
 
+  const attempt = (model: string) => async (signal: AbortSignal) => {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: payload, signal,
+    });
+    if (!res.ok) {
+      console.error("Gemini", model, res.status, (await res.text()).slice(0, 300));
+      if (res.status === 429) cooldown.set(model, Date.now() + 60_000);
+      throw new Error(String(res.status));
+    }
+    const data = await res.json();
+    const raw = (data.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join("");
+    const reply = parseReply(raw);
+    if (!reply) { console.error("Gemini", model, "respuesta no válida", data.candidates?.[0]?.finishReason); throw new Error("formato"); }
+    return { ...reply, model };
+  };
+
   const ready = MODELS.filter((m) => (cooldown.get(m) ?? 0) < Date.now());
-  for (const model of ready.length ? ready : MODELS) {
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: payload, signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) { console.error("Gemini", model, res.status, (await res.text()).slice(0, 300)); cooldown.set(model, Date.now() + (res.status === 429 ? 60_000 : 10_000)); continue; }
-      const data = await res.json();
-      const raw = (data.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join("");
-      const reply = parseReply(raw);
-      if (reply) {
-        const apply = reply.apply && asksToMove(messages.at(-1).text);
-        // Las cifras de la vista nueva las calcula el código, no el modelo.
-        return Response.json({ ...reply, apply, text: apply ? `${reply.text}\n\n${viewLine(reply.view!)}` : reply.text, model });
-      }
-      console.error("Gemini", model, "respuesta no válida", data.candidates?.[0]?.finishReason);
-    } catch (e) { console.error("Gemini", model, (e as Error).name); cooldown.set(model, Date.now() + 10_000); }
+  const order = ready.length ? ready : MODELS;
+  // Al final se repite el primero: una petición nueva suele responder aunque la anterior siga colgada.
+  const reply = await staggered([...order, order[0]].map(attempt), 3_000, 20_000);
+  if (reply) {
+    const apply = reply.apply && asksToMove(messages.at(-1).text);
+    // Las cifras de la vista nueva las calcula el código, no el modelo.
+    return Response.json({ ...reply, apply, text: apply ? `${reply.text}\n\n${viewLine(reply.view!)}` : reply.text });
   }
   // Último recurso: cifras calculadas por el código, dejando claro que no es una respuesta de la IA.
   return Response.json({ text: plainSummary(cleanFilter(body.filter)), view: null, apply: false, model: "sin-ia" });
