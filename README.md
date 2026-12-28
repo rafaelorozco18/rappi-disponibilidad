@@ -58,7 +58,7 @@ CSV (201) ── scripts/build-data.mjs ──> data/series.json (1 valor por mi
 - **Una sola librería de métricas** para el dashboard y el chat, de modo que no se contradigan.
 - **Contexto según la pregunta:** si menciona una fecha se agrega el detalle de ese día, y si menciona una hora, el valor exacto de ese minuto.
 - **La clave vive sólo en el servidor.** La ruta valida la entrada y limita las preguntas por minuto.
-- **Dos modelos:** `gemini-3.5-flash-lite` y, si falla, `gemini-3.8-flash`. En las pruebas con la capa gratuita, el lite fue el que respondió de forma constante.
+- **Respaldo en cadena:** `gemini-3.5-flash-lite`, luego `gemini-3.1-flash-lite` y luego `gemini-3.8-flash`. Los «lite» van primero porque respondieron de forma más estable en la capa gratuita. Si los tres fallan, el servidor muestra cifras calculadas y avisa que no es una respuesta de la IA.
 
 Tecnologías: Next.js, TypeScript, Tailwind CSS, Recharts y la API de Gemini.
 
@@ -73,4 +73,5 @@ Tecnologías: Next.js, TypeScript, Tailwind CSS, Recharts y la API de Gemini.
 - Con 11 días, cada día de la semana tiene 1 o 2 muestras: no alcanza para afirmar patrones semanales.
 - Los datos no explican la causa de las caídas.
 - Los umbrales de 10 % y 3 minutos son una decisión de análisis y deberían ajustarse con el equipo de operaciones.
+- Sólo se buscan caídas cuando se esperan al menos 500 mil tiendas visibles y hay 20 minutos previos para comparar: en la práctica, desde poco después de las 9:00. Con menos tiendas los porcentajes no son confiables, y la app muestra «No evaluable».
 - El límite de preguntas es por instancia del servidor, no global.

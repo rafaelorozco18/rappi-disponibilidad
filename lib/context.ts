@@ -15,6 +15,8 @@ export function mentionedDates(question: string): string[] {
     ...[...q.matchAll(/\b(?:el|del|dia) (\d{1,2})\b(?! ?(?:%|am|pm|a\. ?m|p\. ?m|h\b|:|de (?!feb)))/g)].map((m) => +m[1]),
     ...[...q.matchAll(/\b(\d{1,2})\/0?2\b/g)].map((m) => +m[1]),
   ];
+  for (const m of q.matchAll(/(?:\b|entre el )(\d{1,2})(?: de febrero| feb)? (?:al?|hasta el|(?<=entre el .*)y(?: el)?) (\d{1,2})(?= de feb| feb|\s*[?.,]|$)/g))
+    for (let d = +m[1]; d <= +m[2]; d++) nums.push(d); // rangos: "del 3 al 5"
   const names = DAY_NAMES.filter(([re]) => re.test(q)).map(([, w]) => w);
   return days.map((d) => d.date).filter((d) => nums.includes(Number(d.slice(8))) || (!nums.length && names.includes(weekday(d))));
 }
@@ -44,7 +46,7 @@ function block(title: string, f: Filter) {
   return [
     `## ${title}`,
     `Pico: ${num(k.peak?.value)}${k.peak ? ` (${dayLabel(k.peak.date)}, ${clock(k.peak.minute)})` : ""}. Promedio: ${num(k.average)}. Índice de disponibilidad: ${pct(k.index)}. Cobertura de datos: ${pct(k.coverage)}.`,
-    `Caídas anómalas: ${k.drops}. Duración promedio: ${k.dropMinutes == null ? "no aplica" : `${k.dropMinutes.toFixed(1)} min`}.`,
+    `Caídas anómalas: ${k.evaluated ? k.drops : "NO EVALUABLE en este periodo"} (se evaluó el ${pct(k.evaluated)} de los minutos medidos). Duración promedio: ${k.dropMinutes == null ? "no aplica" : `${k.dropMinutes.toFixed(1)} min`}.`,
     ...s.drops.map((d, i) => `  ${i + 1}. ${dayLabel(d.date)}, ${clock(d.start)} a ${clock(d.end)} (${d.minutes} min): nivel normal ${num(d.before)}, mínimo ${num(d.low)} a las ${clock(d.lowAt)}, caída de ${pct(d.depth)}.`),
     `Por día (índice; promedio; minutos medidos): ${s.byDay.map((d) => `${dayLabel(d.date)}: ${pct(d.index)}; ${num(d.avg)}; ${d.minutes}`).join(" | ")}`,
     `Por hora (promedio de la hora COMPLETA, no de un instante): ${s.byHour.map((h) => `${h.hour}h ${num(h.avg)}`).join(" | ")}`,
@@ -61,7 +63,12 @@ export function buildContext(question: string, filter: Filter): string {
   ];
   if (JSON.stringify(filter) !== JSON.stringify(full))
     parts.push(block(`FILTRO ACTIVO EN EL DASHBOARD: ${dayLabel(filter.from)} a ${dayLabel(filter.to)}, de ${clock(filter.hourFrom * 60)} a ${clock(filter.hourTo * 60 + 59)}`, filter));
-  for (const date of mentionedDates(question)) {
+  const dates = mentionedDates(question);
+  if (dates.length > 1) {
+    const [from, to] = [dates[0], dates.at(-1)!];
+    parts.push(block(`PERIODO DEL ${dayLabel(from)} AL ${dayLabel(to)}, completo`, { from, to, hourFrom: 0, hourTo: 23 }));
+  }
+  for (const date of dates) {
     const day = days.find((d) => d.date === date)!;
     const fine = day.values.flatMap((v, m) => (m % 5 === 0 && v != null ? [`${clock(m)} ${v}`] : []));
     const exact = mentionedTimes(question).map((m) => `${clock(m)} = ${day.values[m] == null ? "sin medición" : num(day.values[m])}`);
@@ -74,6 +81,20 @@ export function buildContext(question: string, filter: Filter): string {
   return parts.join("\n\n");
 }
 
+/** Respuesta sin IA para cuando ningún modelo de Gemini está disponible. */
+export function plainSummary(f: Filter): string {
+  const { kpis: k, drops } = summarize(analysis, f);
+  const worst = drops[0];
+  return [
+    "Gemini está saturado y no pude responder tu pregunta. Estas son las cifras calculadas del periodo que tienes en pantalla:",
+    `- Promedio visible: ${num(k.average)}`,
+    `- Índice de disponibilidad: ${pct(k.index)}`,
+    `- Caídas anómalas: ${k.evaluated ? k.drops : "no evaluable en esta franja"}`,
+    ...(worst ? [`- La más grave: ${dayLabel(worst.date)}, ${clock(worst.start)} a ${clock(worst.end)}, bajó ${pct(worst.depth)}`] : []),
+    "Intenta de nuevo en unos segundos.",
+  ].join("\n");
+}
+
 export const SYSTEM = `Eres el analista de datos de un dashboard sobre disponibilidad de tiendas en Rappi. Respondes en español, claro y breve (máximo 120 palabras), en texto plano sin Markdown.
 
 Reglas:
@@ -83,6 +104,8 @@ Reglas:
 - Un hueco sin medición no es una caída: significa que no se sabe qué pasó.
 - El índice de disponibilidad es el valor real dividido entre la mediana de los otros días a la misma hora: 100 % es lo normal. No es el porcentaje de tiempo online.
 - Una caída anómala es un descenso de al menos 10 % frente al nivel de la hora previa, ajustado por la curva esperada, durante 3 minutos o más.
+- Sólo se buscan caídas cuando se esperan al menos 500 mil tiendas visibles y hay 20 minutos previos para comparar (desde poco después de las 9:00). Si un periodo es NO EVALUABLE, di que no se evaluó; nunca que no hubo caídas.
+- A las 0 h sólo hay unos 7 minutos medidos por día.
 - Para comparar días usa el índice: el 1 y el 11 de febrero tienen medición parcial.
 - Cada día de la semana tiene 1 o 2 muestras: advierte que no alcanza para afirmar un patrón semanal.
 - Para una hora exacta usa VALOR EXACTO EN EL MINUTO PREGUNTADO, nunca el promedio de la hora completa.

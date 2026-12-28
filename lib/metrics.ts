@@ -35,8 +35,10 @@ export function expectedCurves(days: Day[]): (number | null)[][] {
 }
 
 /** Caída anómala: el índice (real/esperado) baja ≥10 % frente a su mediana de la hora previa, por ≥3 min. */
-export function findDrops(days: Day[], expected: (number | null)[][]): Drop[] {
+export function findDrops(days: Day[], expected: (number | null)[][]) {
   const drops: Drop[] = [];
+  // Minutos en los que sí se pudo buscar caídas. "0 caídas" sólo significa algo donde se evaluó.
+  const evaluated = days.map(() => new Array<boolean>(1440).fill(false));
   days.forEach((day, d) => {
     let normal: { m: number; r: number }[] = []; // minutos sanos recientes; durante una caída se congela
     let run: { m: number; v: number; ref: number }[] = [];
@@ -60,17 +62,18 @@ export function findDrops(days: Day[], expected: (number | null)[][]): Drop[] {
         normal = normal.filter((x) => m - x.m <= LOOKBACK);
         baseline = normal.length >= 20 ? median(normal.map((x) => x.r)) : 0;
       }
+      evaluated[d][m] = baseline > 0;
       if (baseline && r < baseline * DROP_THRESHOLD) run.push({ m, v, ref: e * baseline });
       else { close(); normal.push({ m, r }); }
     }
     close();
   });
-  return drops.sort((a, b) => b.depth - a.depth);
+  return { drops: drops.sort((a, b) => b.depth - a.depth), evaluated };
 }
 
 export function analyze(days: Day[]) {
   const expected = expectedCurves(days);
-  return { days, expected, drops: findDrops(days, expected) };
+  return { days, expected, ...findDrops(days, expected) };
 }
 export type Analysis = ReturnType<typeof analyze>;
 
@@ -81,17 +84,17 @@ export function fullFilter(days: Day[]): Filter {
 /** Todo lo que se ve en pantalla (y lo que recibe el chatbot) sale de aquí. */
 export function summarize(a: Analysis, f: Filter) {
   const m0 = f.hourFrom * 60, m1 = f.hourTo * 60 + 59;
-  const picked = a.days.map((day, i) => ({ day, exp: a.expected[i] })).filter(({ day }) => day.date >= f.from && day.date <= f.to);
+  const picked = a.days.map((day, i) => ({ day, exp: a.expected[i], ev: a.evaluated[i] })).filter(({ day }) => day.date >= f.from && day.date <= f.to);
   const lastDate = a.days.at(-1)!.date;
   const firstDate = a.days[0].date;
   const firstMin = a.days[0].values.findIndex((v) => v != null);
   const lastMin = a.days.at(-1)!.values.findLastIndex((v) => v != null);
 
-  let sum = 0, n = 0, real = 0, exp = 0, slots = 0;
+  let sum = 0, n = 0, real = 0, exp = 0, slots = 0, checked = 0;
   let peak: { value: number; date: string; minute: number } | null = null;
   const gaps: Gap[] = [];
   const rows: { date: string; hour: number; avg: number; min: number; max: number; index: number | null; coverage: number }[] = [];
-  const byDay = picked.map(({ day, exp: ex }) => {
+  const byDay = picked.map(({ day, exp: ex, ev }) => {
     let dSum = 0, dN = 0, dReal = 0, dExp = 0, gapStart = -1;
     for (let h = f.hourFrom; h <= f.hourTo; h++) {
       let hs = 0, hn = 0, hr = 0, he = 0, min = Infinity, max = -Infinity;
@@ -103,6 +106,7 @@ export function summarize(a: Analysis, f: Filter) {
         if (v == null) { if (inSample && gapStart < 0) gapStart = m; }
         if ((v != null || !inSample) && gapStart >= 0) { gaps.push({ date: day.date, start: gapStart, end: m - 1, minutes: m - gapStart }); gapStart = -1; }
         if (v == null) continue;
+        if (ev[m]) checked++;
         hs += v; hn++; min = Math.min(min, v); max = Math.max(max, v);
         if (ex[m] != null) { hr += v; he += ex[m]!; }
         if (!peak || v > peak.value) peak = { value: v, date: day.date, minute: m };
@@ -135,6 +139,7 @@ export function summarize(a: Analysis, f: Filter) {
       drops: drops.length,
       dropMinutes: avg(drops.map((d) => d.minutes)),
       coverage: slots ? n / slots : null,
+      evaluated: n ? checked / n : 0, // parte de los minutos medidos donde se buscaron caídas
     },
     byDay, byHour, heat, rows, drops, gaps,
   };

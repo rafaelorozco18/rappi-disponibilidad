@@ -9,6 +9,10 @@ test("reconoce fechas en lenguaje natural", () => {
   assert.deepEqual(mentionedDates("compara el 5 y el 8 feb"), ["2026-02-05", "2026-02-08"]);
   assert.deepEqual(mentionedDates("¿cómo estuvieron los lunes? el lunes"), ["2026-02-02", "2026-02-09"]);
   assert.deepEqual(mentionedDates("¿Cuál es el promedio?"), []);
+  assert.deepEqual(mentionedDates("compara del 3 al 5 de febrero"), ["2026-02-03", "2026-02-04", "2026-02-05"]);
+  assert.deepEqual(mentionedDates("promedio entre el 3 y el 5"), ["2026-02-03", "2026-02-04", "2026-02-05"]);
+  assert.deepEqual(mentionedDates("compara el 5 y el 8"), ["2026-02-05", "2026-02-08"]);
+  assert.deepEqual(mentionedDates("¿y el 10 de marzo?"), []);
 });
 test("reconoce horas", () => {
   assert.deepEqual(mentionedTimes("el 10 de febrero a las 4 de la tarde"), [960]);

@@ -30,6 +30,8 @@ test("datos reales: cifras de referencia y filtros", () => {
   assert.equal(days.length, 11);
   assert.equal(s.drops.length, 4);
   assert.deepEqual([s.drops[0].date, s.drops[0].minutes], ["2026-02-10", 77]);
+  const early = summarize(a, { ...fullFilter(days), hourFrom: 3, hourTo: 8 });
+  assert.equal(early.kpis.evaluated, 0); // de madrugada no se evalúa: no se puede afirmar "0 caídas"
   const f = summarize(a, { from: "2026-02-08", to: "2026-02-08", hourFrom: 18, hourTo: 19 });
   assert.equal(f.drops.length, 1);
   assert.ok(f.rows.every((r) => r.date === "2026-02-08" && r.hour >= 18 && r.hour <= 19));

@@ -45,8 +45,8 @@ export default function Dashboard() {
     ["Pico de tiendas visibles", millions(k.peak?.value), k.peak ? `${dayLabel(k.peak.date)}, ${clock(k.peak.minute)}` : "Sin mediciones"],
     ["Promedio visible", millions(k.average), "En los minutos medidos"],
     ["Índice de disponibilidad", pct(k.index), "100 % = lo normal a esa hora"],
-    ["Caídas anómalas", String(k.drops), "10 % o más, por 3 min o más"],
-    ["Duración promedio", k.dropMinutes == null ? "–" : `${k.dropMinutes.toFixed(1).replace(".", ",")} min`, "Por caída anómala"],
+    ["Caídas anómalas", k.evaluated ? String(k.drops) : "No evaluable", k.evaluated ? `Se evaluó el ${pct(k.evaluated, 0)} de lo medido` : "Muy pocas tiendas o sin medición"],
+    ["Duración promedio", k.dropMinutes == null ? (k.evaluated ? "Sin caídas" : "No aplica") : `${k.dropMinutes.toFixed(1).replace(".", ",")} min`, "Por caída anómala"],
     ["Cobertura de datos", pct(k.coverage), `${s.gaps.length} huecos sin medición`],
   ];
   return (
@@ -77,6 +77,11 @@ export default function Dashboard() {
             ))}
           </dl>
 
+          {s.rows.length === 0 ? (
+            <Card title="No hay mediciones en este periodo">
+              <p className="mt-1 max-w-[75ch] text-sm text-mute">Casi todas las noches falta la medición de 00:07 a 06:10, y la muestra va del 1 de febrero a las 06:11 al 11 de febrero a las 15:00. No significa que las tiendas estuvieran caídas: no se sabe. Cambia la fecha o la franja horaria para ver datos.</p>
+            </Card>
+          ) : (<>
           <Card title="Tiendas visibles en el tiempo" note="Lo esperado es la mediana de los otros días en el mismo minuto.">
             <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-mute">
               <span className="flex items-center gap-2"><i className="h-0.5 w-5 bg-serie" /> Visibles</span>
@@ -87,7 +92,7 @@ export default function Dashboard() {
             <Timeline filter={filter} summary={s} />
           </Card>
 
-          <Card title={`Caídas más graves (${s.drops.length})`} note="Una caída es un descenso de al menos 10 % frente al nivel de la hora previa, ajustado por la curva esperada, durante 3 minutos o más. Se listan hasta 10, por profundidad.">
+          <Card title={k.evaluated ? `Caídas más graves (${s.drops.length})` : "Caídas más graves"} note="Una caída es un descenso de al menos 10 % frente al nivel de la hora previa, ajustado por la curva esperada, durante 3 minutos o más. Se buscan cuando se esperan al menos 500 mil tiendas visibles y hay 20 minutos previos para comparar: en la práctica, desde poco después de las 9:00. Se listan hasta 10, por profundidad.">
             {s.drops.length ? (
               <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tabla de caídas">
                 <table className="w-full min-w-[640px] text-sm">
@@ -103,12 +108,12 @@ export default function Dashboard() {
                   </tbody>
                 </table>
               </div>
-            ) : <p className="text-sm">No hay caídas anómalas en este periodo.</p>}
+            ) : <p className="text-sm">{k.evaluated ? "No hay caídas anómalas en la parte evaluada de este periodo." : "En esta franja no se buscan caídas: hay muy pocas tiendas visibles o no hay mediciones."}</p>}
           </Card>
 
           <div className="grid gap-5 lg:grid-cols-2">
             <Card title="Índice por día" note="Compara cada día con lo normal a las mismas horas, así los días con medición parcial no salen perjudicados. En naranja, menos de 90 %."><DayBars summary={s} /></Card>
-            <Card title="Patrón por hora" note="Promedio de tiendas visibles en cada hora del día."><HourBars summary={s} /></Card>
+            <Card title="Patrón por hora" note="Promedio de tiendas visibles en cada hora del día. A las 0 h sólo hay 7 minutos medidos por día."><HourBars summary={s} /></Card>
           </div>
 
           <Card title="Día de la semana y hora" note="Léelo con cuidado: son 11 días, así que cada celda resume 1 o 2 días y no alcanza para afirmar un patrón semanal."><Heatmap summary={s} filter={filter} /></Card>
@@ -124,6 +129,7 @@ export default function Dashboard() {
               </table>
             </div>
           </Card>
+          </>)}
           <p className="text-xs text-mute">Fuente: {meta.files} archivos CSV, {meta.uniquePoints.toLocaleString("es-CO")} mediciones únicas cada 10 segundos (métrica synthetic_monitoring_visible_stores), promediadas por minuto.</p>
         </main>
         <Chat filter={filter} />

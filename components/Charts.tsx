@@ -4,7 +4,7 @@ import { analysis, days } from "@/lib/data";
 import { clock, dayLabel, WEEKDAYS, type Filter, type Summary } from "@/lib/metrics";
 import { millions, pct } from "@/lib/format";
 
-const BLUE = "#2563b8", ALERT = "#d9430b", GRID = "#e6eaef", MUTE = "#5a6575";
+const BLUE = "#2563b8", ALERT = "#c43a06", GRID = "#e6eaef", MUTE = "#5a6575";
 const short = (v: number) => (v >= 1e6 ? `${String(+(v / 1e6).toFixed(1)).replace(".", ",")} M` : millions(v));
 const axis = { tick: { fill: MUTE, fontSize: 12 }, tickLine: false, axisLine: { stroke: GRID } } as const;
 
@@ -54,7 +54,7 @@ export function Timeline({ filter, summary }: { filter: Filter; summary: Summary
         ))}
         <Line dataKey="expected" stroke="#7c8796" strokeWidth={1.5} strokeDasharray="4 3" dot={false} isAnimationActive={false} connectNulls={false} />
         <Line dataKey="real" stroke={BLUE} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls={false} />
-        <Tooltip content={({ active, payload }) => {
+        <Tooltip filterNull={false} content={({ active, payload }) => {
           const p = payload?.[0]?.payload as (typeof data)[number] | undefined;
           if (!active || !p) return null;
           const date = days[base + Math.floor(p.x / 1440)].date;
@@ -72,7 +72,7 @@ export function DayBars({ summary }: { summary: Summary }) {
         <CartesianGrid vertical={false} stroke={GRID} />
         <XAxis {...axis} dataKey="date" tickFormatter={dayLabel} minTickGap={4} />
         <YAxis {...axis} axisLine={false} width={48} domain={[0, 1.25]} ticks={[0, 0.25, 0.5, 0.75, 1, 1.25]} tickFormatter={(v) => `${Math.round(v * 100)} %`} />
-        <Tooltip cursor={{ fill: "#eef2f6" }} content={({ active, payload }) => {
+        <Tooltip filterNull={false} cursor={{ fill: "#eef2f6" }} content={({ active, payload }) => {
           const p = payload?.[0]?.payload as Summary["byDay"][number] | undefined;
           return active && p ? <Tip title={dayLabel(p.date)} rows={[["Índice", pct(p.index)], ["Promedio", millions(p.avg)], ["Minutos medidos", String(p.minutes)]]} /> : null;
         }} />
@@ -92,7 +92,7 @@ export function HourBars({ summary }: { summary: Summary }) {
         <CartesianGrid vertical={false} stroke={GRID} />
         <XAxis {...axis} dataKey="hour" tickFormatter={(h) => `${h} h`} interval={summary.byHour.length > 12 ? 2 : 0} />
         <YAxis {...axis} axisLine={false} width={58} tickFormatter={short} />
-        <Tooltip cursor={{ fill: "#eef2f6" }} content={({ active, payload }) => {
+        <Tooltip filterNull={false} cursor={{ fill: "#eef2f6" }} content={({ active, payload }) => {
           const p = payload?.[0]?.payload as Summary["byHour"][number] | undefined;
           return active && p ? <Tip title={`${clock(p.hour * 60)} a ${clock(p.hour * 60 + 59)}`} rows={p.avg == null ? [["Medición", "sin datos"]] : [["Promedio", millions(p.avg)], ["Día más bajo", millions(p.low)], ["Día más alto", millions(p.high)], ["Días medidos", String(p.days)]]} /> : null;
         }} />

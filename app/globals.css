@@ -5,7 +5,7 @@
   --color-line: #dfe4ea;
   --color-paper: #f5f7f9;
   --color-serie: #2563b8;
-  --color-alert: #d9430b;
+  --color-alert: #c43a06;
   --font-sans: var(--font-geist), system-ui, sans-serif;
 }
 body { background: var(--color-paper); color: var(--color-ink); font-variant-numeric: tabular-nums; }
