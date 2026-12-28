@@ -1,6 +1,5 @@
-import { buildContext, plainSummary, SYSTEM } from "@/lib/context";
-import { days } from "@/lib/data";
-import { fullFilter, type Filter } from "@/lib/metrics";
+import { buildContext, plainSummary, SYSTEM, viewLine } from "@/lib/context";
+import { asksToMove, cleanFilter, parseReply, REPLY_SCHEMA } from "@/lib/reply";
 
 export const maxDuration = 60;
 // En orden: se pasa al siguiente si uno está saturado, sin cuota o tarda demasiado. Los "lite" van primero porque
@@ -16,13 +15,6 @@ function limited(ip: string) {
   if (hits.size > 1000) hits.clear();
   hits.set(ip, [...recent, now]);
   return recent.length >= 12;
-}
-
-function cleanFilter(f: Partial<Filter> | undefined): Filter {
-  const full = fullFilter(days), dates = days.map((d) => d.date);
-  const hour = (h: unknown) => Number.isInteger(h) && (h as number) >= 0 && (h as number) <= 23;
-  const ok = f && dates.includes(f.from!) && dates.includes(f.to!) && f.from! <= f.to! && hour(f.hourFrom) && hour(f.hourTo) && f.hourFrom! <= f.hourTo!;
-  return ok ? { from: f.from!, to: f.to!, hourFrom: f.hourFrom!, hourTo: f.hourTo! } : full;
 }
 
 export async function POST(req: Request) {
@@ -41,7 +33,7 @@ export async function POST(req: Request) {
   const payload = JSON.stringify({
     systemInstruction: { parts: [{ text: `${SYSTEM}\n\nDATOS\n${buildContext(recent, cleanFilter(body.filter))}` }] },
     contents: messages.map((m: { role: string; text: string }) => ({ role: m.role, parts: [{ text: m.text.slice(0, 4000) }] })),
-    generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: "low" } }, // incluye los tokens de razonamiento del modelo
+    generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: "low" }, responseMimeType: "application/json", responseSchema: REPLY_SCHEMA }, // incluye los tokens de razonamiento del modelo
   });
 
   const ready = MODELS.filter((m) => (cooldown.get(m) ?? 0) < Date.now());
@@ -52,11 +44,16 @@ export async function POST(req: Request) {
       });
       if (!res.ok) { console.error("Gemini", model, res.status, (await res.text()).slice(0, 300)); cooldown.set(model, Date.now() + (res.status === 429 ? 60_000 : 10_000)); continue; }
       const data = await res.json();
-      const text = (data.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join("").replaceAll("**", "").trim();
-      if (text) return Response.json({ text, model });
-      console.error("Gemini", model, "respuesta vacía", data.candidates?.[0]?.finishReason);
+      const raw = (data.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join("");
+      const reply = parseReply(raw);
+      if (reply) {
+        const apply = reply.apply && asksToMove(messages.at(-1).text);
+        // Las cifras de la vista nueva las calcula el código, no el modelo.
+        return Response.json({ ...reply, apply, text: apply ? `${reply.text}\n\n${viewLine(reply.view!)}` : reply.text, model });
+      }
+      console.error("Gemini", model, "respuesta no válida", data.candidates?.[0]?.finishReason);
     } catch (e) { console.error("Gemini", model, (e as Error).name); cooldown.set(model, Date.now() + 10_000); }
   }
   // Último recurso: cifras calculadas por el código, dejando claro que no es una respuesta de la IA.
-  return Response.json({ text: plainSummary(cleanFilter(body.filter)), model: "sin-ia" });
+  return Response.json({ text: plainSummary(cleanFilter(body.filter)), view: null, apply: false, model: "sin-ia" });
 }

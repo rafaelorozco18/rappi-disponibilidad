@@ -37,6 +37,12 @@ export default function Dashboard() {
     if (n.hourFrom > n.hourTo) { if (p.hourFrom != null) n.hourTo = n.hourFrom; else n.hourFrom = n.hourTo; }
     return n;
   });
+  // El asistente puede mover los filtros: se lleva la vista al gráfico para que el cambio se note.
+  const showView = (f: Filter) => {
+    setFilter(f);
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById("indicadores")?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  };
   const dateOptions = days.map((d) => [d.date, dayLabel(d.date)] as [string, string]);
   const hours = Array.from({ length: 24 }, (_, h) => h);
   const filtered = JSON.stringify(filter) !== JSON.stringify(full);
@@ -67,7 +73,7 @@ export default function Dashboard() {
             {filtered && <button onClick={() => setFilter(full)} className="h-10 cursor-pointer rounded-md px-3 text-sm font-medium text-serie hover:bg-white">Quitar filtros</button>}
           </div>
 
-          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-3">
+          <dl id="indicadores" className="scroll-mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-3">
             {kpis.map(([label, value, note]) => (
               <div key={label} className="bg-white p-4">
                 <dt className="text-sm text-mute">{label}</dt>
@@ -132,7 +138,7 @@ export default function Dashboard() {
           </>)}
           <p className="text-xs text-mute">Fuente: {meta.files} archivos CSV, {meta.uniquePoints.toLocaleString("es-CO")} mediciones únicas cada 10 segundos (métrica synthetic_monitoring_visible_stores), promediadas por minuto.</p>
         </main>
-        <Chat filter={filter} />
+        <Chat filter={filter} onView={showView} />
       </div>
     </div>
   );
